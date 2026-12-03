@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Project Fridge")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+4ff8b62ea1ee1167085b486d976e4d11969653da")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+a76dc9498e3c2dd0c0fa3f936e6a87a6093710ae")]
 [assembly: System.Reflection.AssemblyProductAttribute("Project Fridge")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Project Fridge")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -7,34 +7,26 @@ class Program
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ProjectFridge");
     static string DbPath => Path.Combine(DbFolder, "recipes.db");
+
     static void Main(string[] args)
     {
-        var databaseExists = File.Exists(DbPath);
-        if (!databaseExists && (args.Length == 0 || !Directory.Exists(args[0])))
+        if (args.Length != 2 || args[0] != "--import-json" || !File.Exists(args[1]))
         {
-            Console.WriteLine("Usage: ProjectFridge <path to recipes folder>");
+            Console.WriteLine("Usage: ProjectFridge --import-json <path to recipes.json>");
             return;
         }
 
         CreateDatabase();
-        if (!databaseExists)
-        {
-            InsertToDB(args[0]);
-        }
-        Console.WriteLine("Database ready. Add ingredients to the database and pantry.");
-        Console.WriteLine("Add ingredients to the pantry by pressing 1, or press 2 to add to the database: ");
-        var choice = Console.ReadLine();
-        if (choice == "1")
-            AddIngredientPantry();
-        else if (choice == "2")
-            AddIngredient();
-            ListIngredients();
-        if (choice != "1" && choice != "2")
-            Console.WriteLine("Invalid choice. Exiting.");
+        ImportJsonFile(args[1]);
     }
 
-    static void InsertToDB(string recipesFolder)
+    static void ImportJsonFile(string jsonPath)
     {
+        using var stream = File.OpenRead(jsonPath);
+        using var document = JsonDocument.Parse(stream);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+            throw new JsonException("The recipes JSON file must contain an array.");
+
         var connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = DbPath,
@@ -43,59 +35,90 @@ class Program
 
         using var connection = new SqliteConnection(connectionString);
         connection.Open();
-
         using var transaction = connection.BeginTransaction();
-
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            INSERT OR IGNORE INTO Recipes (SourceKey, Title, Ingredients, Instructions, Url)
-            VALUES ($key, $title, $ingredients, $instructions, $url);
+            INSERT INTO Recipes (SourceKey, Title, Ingredients, Instructions, Url, Description, Author)
+            VALUES ($key, $title, $ingredients, $instructions, $url, $description, $author)
+            ON CONFLICT(SourceKey) DO UPDATE SET
+                Title = excluded.Title,
+                Ingredients = excluded.Ingredients,
+                Instructions = excluded.Instructions,
+                Url = excluded.Url,
+                Description = excluded.Description,
+                Author = excluded.Author;
             """;
+
         var pKey = command.Parameters.Add("$key", SqliteType.Text);
         var pTitle = command.Parameters.Add("$title", SqliteType.Text);
         var pIngredients = command.Parameters.Add("$ingredients", SqliteType.Text);
         var pInstructions = command.Parameters.Add("$instructions", SqliteType.Text);
         var pUrl = command.Parameters.Add("$url", SqliteType.Text);
+        var pDescription = command.Parameters.Add("$description", SqliteType.Text);
+        var pAuthor = command.Parameters.Add("$author", SqliteType.Text);
 
-        int imported = 0, failed = 0;
-
-        foreach (var file in Directory.EnumerateFiles(recipesFolder, "*.json", SearchOption.AllDirectories))
+        var imported = 0;
+        foreach (var recipe in document.RootElement.EnumerateArray())
         {
-            try
-            {
-                using var stream = File.OpenRead(file);
-                using var doc = JsonDocument.Parse(stream);
-                var root = doc.RootElement;
+            if (recipe.ValueKind != JsonValueKind.Object)
+                throw new JsonException($"Recipe at index {imported} must be an object.");
 
-                var title = root.GetProperty("title").GetString() ?? "";
-                var ingredients = root.GetProperty("ingredients").EnumerateArray()
-                    .Select(e => e.GetString() ?? "").ToList();
-                var directions = root.GetProperty("directions").EnumerateArray()
-                    .Select(e => e.GetString() ?? "").ToList();
-                var url = root.TryGetProperty("url", out var u) ? u.GetString() : null;
+            var title = GetRequiredString(recipe, "Name", imported);
+            var url = GetRequiredString(recipe, "url", imported);
+            var ingredients = GetRequiredStringArray(recipe, "Ingredients", imported);
+            var instructions = GetRequiredStringArray(recipe, "Method", imported);
 
-                pKey.Value = Path.GetRelativePath(recipesFolder, file);
-                pTitle.Value = title;
-                pIngredients.Value = JsonSerializer.Serialize(ingredients);
-                pInstructions.Value = string.Join("\n", directions);
-                pUrl.Value = (object?)url ?? DBNull.Value;
+            pKey.Value = $"recipes.json:{url}";
+            pTitle.Value = title;
+            pIngredients.Value = JsonSerializer.Serialize(ingredients);
+            pInstructions.Value = string.Join("\n", instructions);
+            pUrl.Value = url;
+            pDescription.Value = (object?)GetOptionalString(recipe, "Description", imported) ?? DBNull.Value;
+            pAuthor.Value = (object?)GetOptionalString(recipe, "Author", imported) ?? DBNull.Value;
 
-                command.ExecuteNonQuery();
-                imported++;
-
-                if (imported % 5000 == 0)
-                    Console.WriteLine($"{imported} imported...");
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                Console.WriteLine($"Skipped {file}: {ex.Message}");
-            }
+            command.ExecuteNonQuery();
+            imported++;
         }
+
         transaction.Commit();
-        Console.WriteLine($"Done. Imported: {imported}, failed: {failed}");
+        Console.WriteLine($"Done. Imported or updated: {imported}, failed: 0");
     }
+
+    static string GetRequiredString(JsonElement recipe, string propertyName, int index)
+    {
+        if (!recipe.TryGetProperty(propertyName, out var value) || value.ValueKind != JsonValueKind.String)
+            throw new JsonException($"Recipe at index {index} must have a string '{propertyName}'.");
+
+        return value.GetString()!;
+    }
+
+    static string? GetOptionalString(JsonElement recipe, string propertyName, int index)
+    {
+        if (!recipe.TryGetProperty(propertyName, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.String)
+            throw new JsonException($"Recipe at index {index} has a non-string '{propertyName}'.");
+
+        return value.GetString();
+    }
+
+    static List<string> GetRequiredStringArray(JsonElement recipe, string propertyName, int index)
+    {
+        if (!recipe.TryGetProperty(propertyName, out var value) || value.ValueKind != JsonValueKind.Array)
+            throw new JsonException($"Recipe at index {index} must have an array '{propertyName}'.");
+
+        var items = new List<string>();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+                throw new JsonException($"Recipe at index {index} has a non-string item in '{propertyName}'.");
+            items.Add(item.GetString()!);
+        }
+
+        return items;
+    }
+
     static void CreateDatabase()
     {
         Directory.CreateDirectory(DbFolder);
@@ -117,98 +140,43 @@ class Program
                 Title        TEXT NOT NULL,
                 Ingredients  TEXT NOT NULL,
                 Instructions TEXT NOT NULL,
-                Url          TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS Ingredients (
-                Id          INTEGER PRIMARY KEY,
-                Ingredient  TEXT NOT NULL,
-                Price       REAL NOT NULL
+                Url          TEXT,
+                Description  TEXT,
+                Author       TEXT
             );
 
             CREATE TABLE IF NOT EXISTS AvailableIngredients (
-                Id          INTEGER PRIMARY KEY,
-                Ingredient  TEXT NOT NULL UNIQUE,
-                Amount      REAL NOT NULL
+                Id         INTEGER PRIMARY KEY,
+                Ingredient TEXT NOT NULL,
+                Amount     REAL NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS Ingredients (
+                Id         INTEGER PRIMARY KEY,
+                Ingredient TEXT NOT NULL,
+                Price      REAL NOT NULL
             );
             """;
 
         command.ExecuteNonQuery();
-        Console.WriteLine($"Database ready: {DbPath}");
+        EnsureRecipeColumn(connection, "Description");
+        EnsureRecipeColumn(connection, "Author");
     }
 
-    static void AddIngredientPantry()
+    static void EnsureRecipeColumn(SqliteConnection connection, string columnName)
     {
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = DbPath,
-            ForeignKeys = true
-        }.ToString();
-        var IngredientName = "";
-        var Amount = 0.0;
-        Console.WriteLine("Add ingredient to pantry: ");
-        IngredientName=Console.ReadLine();
-        Console.WriteLine("Enter amount: ");
-        Amount = Convert.ToDouble(Console.ReadLine());
-
-        using var connection = new SqliteConnection(connectionString);
-        connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT OR REPLACE INTO AvailableIngredients (Ingredient, Amount)
-            VALUES ($ingredient, $amount);
-            """;
-        command.Parameters.AddWithValue("$ingredient", IngredientName);
-        command.Parameters.AddWithValue("$amount", Amount);
-        command.ExecuteNonQuery();
-    }
-    static void AddIngredient()
-    {
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = DbPath,
-            ForeignKeys = true
-        }.ToString();
-        var IngredientName = "";
-        var Price = 0.0m;
-        Console.WriteLine("Add ingredient to database: ");
-        IngredientName=Console.ReadLine();
-        Console.WriteLine("Enter price: ");
-        Price = Convert.ToDecimal(Console.ReadLine());
-
-        using var connection = new SqliteConnection(connectionString);
-        connection.Open();
-
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT OR REPLACE INTO Ingredients (Ingredient, Price)
-            VALUES ($ingredient, $price);
-            """;
-        command.Parameters.AddWithValue("$ingredient", IngredientName);
-        command.Parameters.AddWithValue("$price", Price);
-
-        command.ExecuteNonQuery();
-    }
-    static void ListIngredients()
-    {
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = DbPath,
-            ForeignKeys = true
-        }.ToString();
-
-        using var connection = new SqliteConnection(connectionString);
-        connection.Open();
-
-        using var command = connection.CreateCommand();
-        command.CommandText = "SELECT Ingredient, Price FROM Ingredients;";
-
+        command.CommandText = "PRAGMA table_info(Recipes);";
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            var ingredient = reader.GetString(0);
-            var price = reader.GetDecimal(1);
-            Console.WriteLine($"Ingredient: {ingredient}, Price: {price}");
+            if (reader.GetString(1) == columnName)
+                return;
         }
+
+        reader.Close();
+        using var alterCommand = connection.CreateCommand();
+        alterCommand.CommandText = $"ALTER TABLE Recipes ADD COLUMN {columnName} TEXT;";
+        alterCommand.ExecuteNonQuery();
     }
 }
