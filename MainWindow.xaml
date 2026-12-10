@@ -1,0 +1,140 @@
+﻿<Window x:Class="FridgeProject.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:FridgeProject"
+        mc:Ignorable="d"
+        Language="de-DE"
+        FontSize="14"
+        Title="Project Fridge" MinHeight="450" MinWidth="800">
+    <Grid>
+        <TabControl>
+            <TabItem Header="My cupboard">
+                <Grid Background="#FFE5E5E5" Margin="16">
+                    <TextBlock Text="Ingredients in your cupboard" FontWeight="Bold" VerticalAlignment="Top" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="0,36,0,0">
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock Text="Ingredient" Margin="0,0,0,4" />
+                            <ComboBox x:Name="PantryIngredientBox" Width="230" DisplayMemberPath="Ingredient" IsEditable="True" IsTextSearchEnabled="True" KeyDown="PantryInput_KeyDown" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock Text="Amount" Margin="0,0,0,4" />
+                            <TextBox x:Name="AmountBox" Width="120" KeyDown="PantryInput_KeyDown" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock Text="Price" Margin="0,0,0,4" />
+                            <TextBox x:Name="PriceBox" Width="90" KeyDown="PantryInput_KeyDown" />
+                        </StackPanel>
+                        <Button x:Name="AddIngredientButton" Content="Add to cupboard" MinWidth="100" Padding="10,4" VerticalAlignment="Bottom" Click="AddIngredientToPantry_Click" />
+                        <Button x:Name="DeleteIngredientButton" Content="Delete selected" MinWidth="100" Padding="10,4" Margin="8,0,0,0" VerticalAlignment="Bottom" Click="DeleteSelectedIngredient_Click" />
+                    </StackPanel>
+                    <DataGrid x:Name="PantryData" Margin="0,112,0,0" RowHeight="30"
+                              IsSynchronizedWithCurrentItem="True" AutoGenerateColumns="False" CanUserAddRows="False" SelectionMode="Single" SelectionUnit="FullRow">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Ingredient" Binding="{Binding Ingredient, Mode=OneWay}" Width="2*" />
+                            <DataGridTextColumn Header="Amount" Binding="{Binding Amount}" Width="*" />
+                            <DataGridTextColumn Header="Price" Binding="{Binding Price, StringFormat={}{0:C2}}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </TabItem>
+            <TabItem Header="Recipes">
+                <Grid Background="#FFE5E5E5" Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" VerticalAlignment="Top">
+                        <StackPanel Orientation="Horizontal">
+                            <ComboBox x:Name="RecipeSearchModeBox" Width="125" ToolTip="Choose whether to search recipe names or ingredients." SelectedIndex="0" SelectionChanged="RecipeSearchModeBox_SelectionChanged">
+                                <ComboBoxItem Content="By name" />
+                                <ComboBoxItem Content="By ingredient" />
+                            </ComboBox>
+                            <ComboBox x:Name="RecipeLanguageBox" Width="120" Margin="8,0,0,0" ToolTip="Show recipes in any language, English, or German." SelectedIndex="0" SelectedValuePath="Tag">
+                                <ComboBoxItem Content="All languages" Tag="" />
+                                <ComboBoxItem Content="English" Tag="en" />
+                                <ComboBoxItem Content="German" Tag="de" />
+                            </ComboBox>
+                            <TextBox x:Name="RecipeSearchTextBox" Width="220" Margin="8,0,0,0" ToolTip="Enter a recipe name or ingredient to search for." VerticalContentAlignment="Center" />
+                            <Button x:Name="SearchRecipesButton" Content="Find recipes" Padding="10,5" Margin="8,0,0,0" Click="SearchRecipes_Click" />
+                            <Button x:Name="RandomRecipe_Copy" Content="Pick a random recipe" Padding="10,5" Margin="8,0,0,0" Click="RandomRecipe_Click" />
+                        </StackPanel>
+                        <StackPanel x:Name="PantryRecommendationPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Only show recipes containing all checked cupboard ingredients:" Margin="0,0,0,4" />
+                            <ScrollViewer MaxHeight="85" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="PantryRecommendationItems">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox Content="{Binding Ingredient}" IsChecked="{Binding IsSelected, Mode=TwoWay}" Margin="0,0,12,4" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <ComboBox x:Name="RecipeSearchResults" Width="360" ToolTip="Estimated costs add each matching ingredient's stored price once; recipe quantities are not scaled." Visibility="Collapsed" SelectionChanged="RecipeSearchResults_SelectionChanged">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="2">
+                                            <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                                            <TextBlock Text="{Binding CostSummary}" FontSize="12" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <TextBlock x:Name="RecipeSearchStatus" Margin="8,5,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                        </StackPanel>
+                    </StackPanel>
+                    <Grid Grid.Row="1" Margin="0,16,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="RecipeName" FontWeight="Bold" FontSize="18" Text="Select a recipe to view it" TextWrapping="Wrap" />
+                            <TextBlock x:Name="RecipeCost" Margin="0,4,0,0" ToolTip="Estimate uses each matching ingredient's stored price once and does not scale for recipe quantities." TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Grid Grid.Row="1" Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="2*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock Text="Ingredients (check what you used)" FontWeight="Bold" Margin="0,0,0,8" />
+                                <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="RecipeIngredients">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <CheckBox Content="{Binding Description}" IsChecked="{Binding IsUsed, Mode=TwoWay}" Margin="0,0,0,6" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <Button x:Name="RemoveUsedIngredientsButton" Content="Remove used ingredients from cupboard" Margin="0,8,0,0" Padding="8,4" Click="RemoveUsedIngredients_Click" />
+                                <TextBlock x:Name="UsedIngredientsStatus" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            </StackPanel>
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Instructions" FontWeight="Bold" Margin="0,0,0,8" />
+                                <ScrollViewer Grid.Row="1" MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                    <TextBlock x:Name="RecipeInstructions" TextWrapping="Wrap" LineHeight="21" />
+                                </ScrollViewer>
+                                <TextBlock x:Name="RecipeUrl" Grid.Row="2" Margin="0,12,0,0" TextWrapping="Wrap" />
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>
